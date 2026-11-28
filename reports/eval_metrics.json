@@ -1,0 +1,58 @@
+{
+  "accuracy": {
+    "test_engines": 100,
+    "rmse_ensemble": 19.39,
+    "rmse_ridge": 21.59,
+    "nasa_score_ensemble": 965.3,
+    "nasa_score_ridge": 1226.3,
+    "band90_coverage": 0.85
+  },
+  "maintenance_policy": {
+    "engines": 100,
+    "trigger_threshold_cycles": 20.0,
+    "fixed_interval_cycles": 141.9,
+    "run_to_failure": {
+      "unplanned_failures": 100,
+      "mean_unused_life": 0.0
+    },
+    "fixed_interval": {
+      "unplanned_failures": 7,
+      "mean_unused_life": 114.7
+    },
+    "digital_twin": {
+      "unplanned_failures": 0,
+      "mean_unused_life": 60.1
+    },
+    "threshold_sweep": {
+      "5": {
+        "unplanned_failures": 0,
+        "mean_unused_life": 31.6
+      },
+      "10": {
+        "unplanned_failures": 0,
+        "mean_unused_life": 41.6
+      },
+      "15": {
+        "unplanned_failures": 0,
+        "mean_unused_life": 51.1
+      },
+      "20": {
+        "unplanned_failures": 0,
+        "mean_unused_life": 60.1
+      },
+      "30": {
+        "unplanned_failures": 0,
+        "mean_unused_life": 76.5
+      },
+      "40": {
+        "unplanned_failures": 0,
+        "mean_unused_life": 90.3
+      }
+    }
+  },
+  "plots": [
+    "rul_trajectory.png",
+    "pred_vs_true.png",
+    "policy_comparison.png"
+  ]
+}

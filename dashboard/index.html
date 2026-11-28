@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TurboTwin · Fleet digital twin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>TurboTwin</h1>
+      <p class="sub">Predictive-maintenance digital twin for a turbofan engine fleet</p>
+    </div>
+    <div class="controls">
+      <label class="toggle"><input type="checkbox" id="autoDerate"> Auto-derate when critical</label>
+      <label class="toggle"><input type="checkbox" id="autoMaintain"> Auto-schedule maintenance</label>
+      <label>Speed <input type="range" id="speed" min="0.5" max="10" step="0.5"> <span id="speedVal"></span> cycles/s</label>
+      <span id="conn" class="conn">connecting…</span>
+    </div>
+  </header>
+
+  <section class="kpis" id="kpis"></section>
+
+  <main>
+    <section>
+      <h2>Fleet</h2>
+      <div id="fleet" class="fleet"></div>
+    </section>
+
+    <section class="detail" id="detail">
+      <div class="detail-head">
+        <h2 id="detailTitle">Engine</h2>
+        <div id="detailFacts" class="facts"></div>
+      </div>
+      <div class="chart-wrap">
+        <h3>Remaining useful life: twin estimate vs simulator truth</h3>
+        <canvas id="rulChart" height="240"></canvas>
+      </div>
+      <div class="chart-row">
+        <div class="chart-wrap">
+          <h3>T50 · LPT outlet temperature (°R)</h3>
+          <canvas id="s4Chart" height="150"></canvas>
+        </div>
+        <div class="chart-wrap">
+          <h3>Ps30 · HPC static pressure (psia)</h3>
+          <canvas id="s11Chart" height="150"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Event log</h2>
+      <ul id="events" class="events"></ul>
+    </section>
+  </main>
+
+  <footer>
+    Physical layer: simulated engines in NASA C-MAPSS format · Twin: bagged MLP ensemble with calibrated 90% band ·
+    Control: maintenance policy on the pessimistic RUL. "True RUL" comes from the simulator and is never shown to the twin.
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

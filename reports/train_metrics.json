@@ -1,0 +1,15 @@
+{
+  "validation_rmse_ridge": 16.43,
+  "validation_rmse_ensemble": 16.14,
+  "sigma_by_predicted_rul_bin": [
+    10.23,
+    14.64,
+    21.45,
+    26.64,
+    12.41
+  ],
+  "train_engines": 100,
+  "train_rows": 24677,
+  "life_p05": 141.9,
+  "life_median": 251.5
+}
