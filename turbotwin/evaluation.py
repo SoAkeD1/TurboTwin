@@ -78,6 +78,27 @@ def policy_replay(model: TwinModel, fleet: np.ndarray, fixed_interval: float, th
     }
 
 
+# Lab Notebook palette (same as the dashboard)
+PAPER, INK, TEAL, YELLOW, GREY, RED, RULE = "#FAF8F3", "#1F2A44", "#00796B", "#FFD54F", "#6B7280", "#C62828", "#E4DFD3"
+
+
+def _notebook_style(plt) -> None:
+    plt.rcParams.update({
+        "figure.facecolor": PAPER, "axes.facecolor": PAPER, "savefig.facecolor": PAPER,
+        "axes.edgecolor": INK, "axes.labelcolor": INK, "text.color": INK,
+        "xtick.color": GREY, "ytick.color": GREY, "axes.linewidth": 1.2,
+        "axes.spines.top": False, "axes.spines.right": False,
+        "axes.grid": True, "grid.color": RULE, "grid.linewidth": 0.8,
+        "font.family": "sans-serif", "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
+        "font.size": 11, "axes.titlesize": 14, "axes.titleweight": "bold", "axes.titlelocation": "left",
+        "legend.frameon": False,
+    })
+
+
+def _title(ax, text: str) -> None:
+    ax.set_title(text, fontfamily=["Georgia", "DejaVu Serif"], pad=12)
+
+
 def make_plots(model: TwinModel, acc: dict, fleet: np.ndarray, policy: dict, out_dir: Path) -> list[str]:
     try:
         import matplotlib
@@ -85,6 +106,7 @@ def make_plots(model: TwinModel, acc: dict, fleet: np.ndarray, policy: dict, out
         import matplotlib.pyplot as plt
     except ImportError:
         return []
+    _notebook_style(plt)
     out_dir.mkdir(parents=True, exist_ok=True)
     made = []
 
@@ -95,45 +117,51 @@ def make_plots(model: TwinModel, acc: dict, fleet: np.ndarray, policy: dict, out
     cyc = run[:, 1]
     true = run[-1, 1] - cyc
     fig, ax = plt.subplots(figsize=(8, 4.2))
-    ax.fill_between(cyc, np.maximum(0, mean - Z90 * std), mean + Z90 * std, alpha=0.2, color="#2b6cb0",
+    ax.fill_between(cyc, np.maximum(0, mean - Z90 * std), mean + Z90 * std, alpha=0.16, color=TEAL, lw=0,
                     label="90% band")
-    ax.plot(cyc, mean, color="#2b6cb0", lw=2, label="Twin estimate")
-    ax.plot(cyc, np.minimum(true, RUL_CAP), "k--", lw=1.2, label=f"True RUL (capped at {RUL_CAP})")
+    ax.plot(cyc, mean, color=TEAL, lw=2.4, solid_capstyle="round", label="Twin estimate")
+    ax.plot(cyc, np.minimum(true, RUL_CAP), color=INK, ls=(0, (5, 4)), lw=1.4, label=f"True RUL (capped at {RUL_CAP})")
     ax.set_xlabel("Flight cycle")
     ax.set_ylabel("Remaining useful life (cycles)")
-    ax.set_title(f"Unseen engine {unit}: twin RUL estimate over its whole life")
-    ax.legend(frameon=False)
-    ax.grid(alpha=0.3)
+    _title(ax, f"Unseen engine {unit}: the twin's RUL estimate over its whole life")
+    ax.legend(loc="lower left")
     fig.tight_layout()
-    fig.savefig(out_dir / "rul_trajectory.png", dpi=140)
+    fig.savefig(out_dir / "rul_trajectory.png", dpi=160)
     plt.close(fig)
     made.append("rul_trajectory.png")
 
-    fig, ax = plt.subplots(figsize=(5, 5))
-    ax.errorbar(acc["_true"], acc["_pred"], yerr=Z90 * acc["_std"], fmt="o", ms=4, alpha=0.6,
-                color="#2b6cb0", ecolor="#90cdf4", elinewidth=1)
-    ax.plot([0, RUL_CAP], [0, RUL_CAP], "k--", lw=1)
+    fig, ax = plt.subplots(figsize=(5.2, 5))
+    ax.errorbar(acc["_true"], acc["_pred"], yerr=Z90 * acc["_std"], fmt="o", ms=4.5, color=TEAL,
+                ecolor=(0, 0.47, 0.42, 0.25), elinewidth=1, mec="white", mew=0.6)
+    ax.plot([0, RUL_CAP], [0, RUL_CAP], color=INK, ls=(0, (5, 4)), lw=1.2)
     ax.set_xlabel("True RUL (cycles, capped)")
     ax.set_ylabel("Predicted RUL (cycles)")
-    ax.set_title(f"Test engines: RMSE {acc['rmse_ensemble']}")
-    ax.grid(alpha=0.3)
+    _title(ax, f"Test engines: RMSE {acc['rmse_ensemble']} cycles")
     fig.tight_layout()
-    fig.savefig(out_dir / "pred_vs_true.png", dpi=140)
+    fig.savefig(out_dir / "pred_vs_true.png", dpi=160)
     plt.close(fig)
     made.append("pred_vs_true.png")
 
-    names = ["Run to failure", f"Fixed interval\n({policy['fixed_interval_cycles']:.0f} cycles)", "Digital twin"]
+    names = ["Run to\nfailure", f"Fixed every\n{policy['fixed_interval_cycles']:.0f} cycles", "Digital\ntwin"]
     keys = ["run_to_failure", "fixed_interval", "digital_twin"]
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.8))
-    axes[0].bar(names, [policy[k]["unplanned_failures"] for k in keys], color=["#a0aec0", "#a0aec0", "#2b6cb0"])
-    axes[0].set_title(f"Unplanned failures (of {policy['engines']} engines)")
-    axes[1].bar(names, [policy[k]["mean_unused_life"] for k in keys], color=["#a0aec0", "#a0aec0", "#2b6cb0"])
-    axes[1].set_title("Mean useful life thrown away (cycles)")
+    fails = [policy[k]["unplanned_failures"] for k in keys]
+    waste = [policy[k]["mean_unused_life"] for k in keys]
+    fig, axes = plt.subplots(1, 2, figsize=(9.5, 4))
+    # failures are misses -> red pen, zero -> teal; every bar is labelled so colour is never the only cue
+    axes[0].bar(names, fails, color=[RED if f else TEAL for f in fails], width=0.6)
+    for i, f in enumerate(fails):
+        axes[0].text(i, f + 2, f"{'✗' if f else '✓'} {f}", ha="center", color=RED if f else TEAL, fontweight="bold",
+                     fontfamily="DejaVu Sans")  # Arial has no check/cross glyphs
+    _title(axes[0], f"Unplanned failures (of {policy['engines']} engines)")
+    axes[1].bar(names, waste, color=[GREY, GREY, TEAL], width=0.6)
+    for i, w in enumerate(waste):
+        axes[1].text(i, w + 2, f"{w:g}", ha="center", color=TEAL if i == 2 else INK, fontweight="bold")
+    _title(axes[1], "Useful life thrown away (cycles/engine)")
     for ax in axes:
-        ax.grid(axis="y", alpha=0.3)
-        ax.tick_params(axis="x", labelsize=8)
+        ax.grid(axis="x", visible=False)
+        ax.set_ylim(0, max(ax.get_ylim()[1], 10) * 1.1)
     fig.tight_layout()
-    fig.savefig(out_dir / "policy_comparison.png", dpi=140)
+    fig.savefig(out_dir / "policy_comparison.png", dpi=160)
     plt.close(fig)
     made.append("policy_comparison.png")
     return made

@@ -31,8 +31,8 @@ class MaintenancePolicy:
         commands = []
         if self.auto_maintain and low <= self.maintain_threshold:
             return "CRITICAL", [{"action": "maintain",
-                                 "reason": f"rul_low {low:.0f} <= {self.maintain_threshold:.0f} cycles"}]
+                                 "reason": f"rul_low {low:.0f} ≤ {self.maintain_threshold:.0f} cycles"}]
         if self.auto_derate and state["load"] > self.derate_load + 1e-6:
             commands.append({"action": "derate", "load": self.derate_load,
-                             "reason": f"rul_low {low:.0f} <= {self.critical_threshold:.0f} cycles"})
+                             "reason": f"rul_low {low:.0f} ≤ {self.critical_threshold:.0f} cycles"})
         return "CRITICAL", commands

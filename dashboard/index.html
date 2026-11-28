@@ -3,61 +3,120 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TurboTwin · Fleet digital twin</title>
+  <title>TurboTwin · Experiment 01 · Fleet digital twin</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <div>
+  <header class="cover">
+    <div class="cover-text">
+      <p class="kicker">EXPERIMENT 01 · TURBOFAN FLEET · SUBJECT: TURBOTWIN · <span id="conn" class="conn">connecting…</span></p>
       <h1>TurboTwin</h1>
-      <p class="sub">Predictive-maintenance digital twin for a turbofan engine fleet</p>
+      <p class="sub">A digital twin that reads every engine each flight cycle, predicts its remaining useful life, and acts before it fails.</p>
+      <p class="hypothesis"><span>HYPOTHESIS</span> <em>Predicted should mean prevented.</em></p>
     </div>
-    <div class="controls">
-      <label class="toggle"><input type="checkbox" id="autoDerate"> Auto-derate when critical</label>
-      <label class="toggle"><input type="checkbox" id="autoMaintain"> Auto-schedule maintenance</label>
-      <label>Speed <input type="range" id="speed" min="0.5" max="10" step="0.5"> <span id="speedVal"></span> cycles/s</label>
-      <span id="conn" class="conn">connecting…</span>
+    <div class="cover-art">
+      <div class="stamp" aria-label="Twin calibrated">TWIN<br>CALIBRATED ✓</div>
+      <svg class="bench" viewBox="0 0 300 120" aria-hidden="true">
+        <!-- lab bench: oscilloscope, engine on a stand, rack of sample vials -->
+        <g fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 104 H292"/>
+          <rect x="16" y="52" width="66" height="44" rx="6" fill="#fff"/>
+          <rect x="23" y="59" width="40" height="30" rx="3" fill="rgba(0,121,107,.12)"/>
+          <path d="M26 78 l6 -10 6 14 6 -18 6 12 h9" stroke="var(--teal)"/>
+          <circle cx="72" cy="66" r="3.5"/><circle cx="72" cy="80" r="3.5"/>
+          <path d="M100 30 H196 Q220 34 234 46 V62 Q220 74 196 78 H100 Z" fill="rgba(0,121,107,.16)"/>
+          <ellipse cx="100" cy="54" rx="9" ry="24" fill="var(--paper)"/>
+          <path d="M100 34 V74 M93 44 L107 64 M107 44 L93 64"/>
+          <path d="M100 54 H234 M134 40 V68 M150 38 V70 M166 38 V70"/>
+          <path d="M234 50 L244 54 L234 58"/>
+          <path d="M150 78 V104 M128 104 L150 88 L172 104"/>
+          <path d="M248 104 V84 H290 V104"/>
+          <path d="M256 84 V58 a3 3 0 0 1 6 0 V84" fill="#fff"/>
+          <path d="M268 84 V54 a3 3 0 0 1 6 0 V84" fill="#fff"/>
+          <path d="M280 84 V62 a3 3 0 0 1 6 0 V84" fill="#fff"/>
+          <path d="M268 84 V70 h6 V84" fill="var(--yellow)" stroke="none"/>
+          <path d="M256 84 V74 h6 V84" fill="var(--teal)" stroke="none" opacity=".7"/>
+          <path d="M280 84 V76 h6 V84" fill="var(--teal)" stroke="none" opacity=".7"/>
+        </g>
+      </svg>
     </div>
   </header>
 
-  <section class="kpis" id="kpis"></section>
+  <nav class="tracker" aria-label="Sections">
+    <a href="#abstract" data-sec="abstract">Abstract</a><i>→</i>
+    <a href="#observation" data-sec="observation">Observation</a><i>→</i>
+    <a href="#results" data-sec="results">Results</a><i>→</i>
+    <a href="#method" data-sec="method">Method</a><i>→</i>
+    <a href="#controls" data-sec="controls">Controls</a>
+  </nav>
 
   <main>
-    <section>
-      <h2>Fleet</h2>
+    <section id="abstract" class="sec">
+      <h2><span class="num">01</span> Abstract · the fleet right now</h2>
+      <div id="hero" class="hero"></div>
+      <div id="minor" class="minor"></div>
+    </section>
+
+    <section id="observation" class="sec">
+      <h2><span class="num">02</span> Observation · each engine and its twin</h2>
       <div id="fleet" class="fleet"></div>
+      <p class="caption">Click an engine to open its trace in Results. Tube fill = health index (twin RUL ÷ 125 cycles). Band = 90% confidence.</p>
     </section>
 
-    <section class="detail" id="detail">
-      <div class="detail-head">
-        <h2 id="detailTitle">Engine</h2>
+    <section id="results" class="sec">
+      <h2><span class="num">03</span> Results · <span id="detailTitle">engine trace</span></h2>
+      <div class="card detail">
         <div id="detailFacts" class="facts"></div>
-      </div>
-      <div class="chart-wrap">
-        <h3>Remaining useful life: twin estimate vs simulator truth</h3>
-        <canvas id="rulChart" height="240"></canvas>
-      </div>
-      <div class="chart-row">
         <div class="chart-wrap">
-          <h3>T50 · LPT outlet temperature (°R)</h3>
-          <canvas id="s4Chart" height="150"></canvas>
+          <h3>Remaining useful life: twin estimate vs simulator truth (cycles)</h3>
+          <canvas id="rulChart" height="260"></canvas>
         </div>
-        <div class="chart-wrap">
-          <h3>Ps30 · HPC static pressure (psia)</h3>
-          <canvas id="s11Chart" height="150"></canvas>
+        <div class="chart-row">
+          <div class="chart-wrap">
+            <h3>T50 · LPT outlet temperature (°R)</h3>
+            <canvas id="s4Chart" height="150"></canvas>
+          </div>
+          <div class="chart-wrap">
+            <h3>Ps30 · HPC static pressure (psia)</h3>
+            <canvas id="s11Chart" height="150"></canvas>
+          </div>
         </div>
       </div>
+      <div class="split">
+        <div class="card" id="offlineAcc"></div>
+        <div class="card" id="offlinePolicy"></div>
+      </div>
+      <p class="result-tag" id="resultTag"><b>RESULT:</b> loading offline evaluation…</p>
     </section>
 
-    <section>
-      <h2>Event log</h2>
-      <ul id="events" class="events"></ul>
+    <section id="method" class="sec">
+      <h2><span class="num">04</span> Method · the closed loop</h2>
+      <ol id="steps" class="steps"></ol>
+    </section>
+
+    <section id="controls" class="sec">
+      <h2><span class="num">05</span> Controls · policy switches and lab log</h2>
+      <div class="split">
+        <div class="card switches">
+          <label class="switch"><input type="checkbox" id="autoDerate"><span></span> Auto-derate to 80% when critical</label>
+          <label class="switch"><input type="checkbox" id="autoMaintain"><span></span> Auto-schedule maintenance</label>
+          <label class="speed">Simulation speed
+            <input type="range" id="speed" min="0.5" max="10" step="0.5">
+            <b id="speedVal"></b> cycles/s</label>
+          <p class="caption">Turn both policies off to watch the fleet run to failure.</p>
+        </div>
+        <div class="card">
+          <h3>Lab log</h3>
+          <ul id="events" class="events"></ul>
+        </div>
+      </div>
+      <p class="result-tag"><b>RESULT:</b> <em>Predicted should mean prevented.</em> The twin only earns trust when its forecast changes what happens to the engine.</p>
     </section>
   </main>
 
   <footer>
-    Physical layer: simulated engines in NASA C-MAPSS format · Twin: bagged MLP ensemble with calibrated 90% band ·
-    Control: maintenance policy on the pessimistic RUL. "True RUL" comes from the simulator and is never shown to the twin.
+    <div class="ticks" aria-hidden="true"></div>
+    <p>Sources: simulated fleet in NASA C-MAPSS format (Saxena et al., 2008); offline metrics from reports/eval_metrics.json. "Simulator truth" is never shown to the twin.</p>
   </footer>
   <script src="app.js"></script>
 </body>

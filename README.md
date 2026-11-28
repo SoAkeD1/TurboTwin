@@ -1,4 +1,8 @@
+`EXPERIMENT 01 · TURBOFAN FLEET · SUBJECT: TURBOTWIN`
+
 # TurboTwin: a predictive-maintenance digital twin for a turbofan engine fleet
+
+> **HYPOTHESIS:** *Predicted should mean prevented.*
 
 TurboTwin mirrors a fleet of jet engines in software. Each engine has a twin that reads its sensors every flight cycle and predicts its **remaining useful life (RUL)** with a calibrated uncertainty band. The twin then **acts back on the engine**: it cuts the throttle to slow wear and schedules maintenance before the engine fails.
 
@@ -53,7 +57,7 @@ flowchart LR
 | Twin | [`turbotwin/twin.py`](turbotwin/twin.py) | Per-engine state: RUL at the current load, 90% band, health index, sensor drift, a what-if RUL at 80% throttle, and history. |
 | Decision | [`turbotwin/controller.py`](turbotwin/controller.py) | HEALTHY → PLAN (low ≤ 60) → CRITICAL (low ≤ 25: auto-derate) → auto-maintain (low ≤ 10). |
 | Live system | [`turbotwin/service.py`](turbotwin/service.py) | Runs the fleet, twins and controller in a loop. Alerts latch until maintenance. |
-| UI | [`dashboard/`](dashboard) | Vanilla JS and canvas, no CDN, works offline. |
+| UI | [`dashboard/`](dashboard) | Vanilla JS, inline SVG and canvas, no CDN, works offline. Uses a "Lab Notebook" theme: a graph-paper background, Georgia titles, a line-icon set, test-tube health gauges and RESULT tags. All text meets 4.5:1 contrast. |
 
 ## Results
 

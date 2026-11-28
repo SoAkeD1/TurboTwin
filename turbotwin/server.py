@@ -9,6 +9,7 @@ from pathlib import Path
 from .service import TwinService
 
 DASHBOARD = Path(__file__).resolve().parent.parent / "dashboard"
+REPORTS = Path(__file__).resolve().parent.parent / "reports"
 
 
 def make_handler(service: TwinService):
@@ -31,6 +32,9 @@ def make_handler(service: TwinService):
             path = self.path.split("?")[0]
             if path == "/api/state":
                 return self._json(200, service.snapshot())
+            if path == "/api/report":  # offline evaluation results, shown in the Results section
+                report = REPORTS / "eval_metrics.json"
+                return self._send(200, report.read_bytes() if report.exists() else b"{}", "application/json")
             target = (DASHBOARD / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
             if DASHBOARD not in target.parents or not target.is_file():
                 return self._send(404, b"not found", "text/plain")
