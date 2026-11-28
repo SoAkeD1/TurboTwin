@@ -108,33 +108,72 @@ function renderAbstract() {
     <span>${icon("log", 18)} <strong>${s.messages.toLocaleString()}</strong> bus messages</span>`;
 }
 
-/* ---------- 02 Observation ---------- */
+/* ---------- 02 Observation ----------
+   Cards are built once per engine and then updated in place, so buttons are never destroyed
+   under the cursor (a full re-render every second used to swallow clicks and lose focus). */
+const cards = new Map();
+const pending = new Set(); // "unit:action" while a command is in flight
+const pad2 = (u) => String(u).padStart(2, "0");
+const pct = (x) => `${Math.round(x * 100)}%`;
+
+function buildCard(unit) {
+  const el = document.createElement("article");
+  el.className = "card engine";
+  el.dataset.unit = unit;
+  el.tabIndex = 0;
+  el.innerHTML = `
+    <div class="engine-top"><h3>Engine ${pad2(unit)}</h3><span class="tag" data-r="tag"></span></div>
+    <div class="engine-body">
+      <div><div data-r="art"></div>
+        <div class="rul"><b data-r="rul"></b><span data-r="note"></span></div></div>
+      <div data-r="tube"></div>
+    </div>
+    <div class="meta"><span>cycle <strong data-r="cycle"></strong></span>
+      <span>throttle <strong data-r="load"></strong></span>
+      <span>drift <strong data-r="drift"></strong></span></div>
+    <div class="actions">
+      <button type="button" data-r="maint" data-action="maintain" data-unit="${unit}">${icon("wrench", 16)} Maintain</button>
+      <button type="button" data-r="loadBtn" data-unit="${unit}">${icon("throttle", 16)} <span data-r="loadLbl"></span></button>
+    </div>`;
+  const refs = {};
+  el.querySelectorAll("[data-r]").forEach((n) => (refs[n.dataset.r] = n));
+  return { el, refs, cache: {} };
+}
+
+function put(card, key, html, asText = false) {
+  if (card.cache[key] === html) return;
+  card.cache[key] = html;
+  if (asText) card.refs[key].textContent = html; else card.refs[key].innerHTML = html;
+}
+
 function renderFleet() {
+  const fleet = $("#fleet"), cfg = state.config;
   if (selected === null && state.engines.length) selected = state.engines[0].unit;
-  $("#fleet").innerHTML = state.engines.map((e) => {
-    const failed = e.status === "FAILED";
-    const derated = e.load < 0.99;
-    return `<article class="card engine ${e.unit === selected ? "sel" : ""}" data-unit="${e.unit}" tabindex="0"
-        aria-label="Engine ${e.unit}, ${LABEL[e.status] || e.status}">
-      <div class="engine-top"><h3>Engine ${String(e.unit).padStart(2, "0")}</h3>
-        <span class="tag ${e.status}">${LABEL[e.status] || e.status}</span></div>
-      <div class="engine-body">
-        <div>${engineSvg(e.status)}
-          <div class="rul"><b class="${failed ? "redpen" : "teal"}">${failed ? "0" : fmtRul(e)}</b>
-            <span>cycles left${e.warm && !failed ? `<br>90% band ${Math.round(e.rul_low)}–${Math.round(e.rul_high)}` : ""}</span></div>
-        </div>
-        ${tubeSvg(e.unit, failed ? 0 : e.health, e.status)}
-      </div>
-      <div class="meta"><span>cycle <strong>${e.cycle}</strong></span>
-        <span>throttle <strong>${Math.round((e.load || 1) * 100)}%</strong></span>
-        <span>drift <strong>${(e.drift || 0).toFixed(2)}</strong></span></div>
-      <div class="actions">
-        <button data-action="maintain" data-unit="${e.unit}">${icon("wrench", 16)} Maintain</button>
-        <button data-action="${derated ? "normal" : "derate"}" data-unit="${e.unit}" ${failed ? "disabled" : ""}>
-          ${icon("throttle", 16)} ${derated ? "Restore 100%" : "Derate 80%"}</button>
-      </div>
-    </article>`;
-  }).join("");
+  const live = new Set(state.engines.map((e) => e.unit));
+  for (const [u, c] of cards) if (!live.has(u)) { c.el.remove(); cards.delete(u); }
+  state.engines.forEach((e, i) => {
+    let c = cards.get(e.unit);
+    if (!c) { c = buildCard(e.unit); cards.set(e.unit, c); }
+    if (fleet.children[i] !== c.el) fleet.insertBefore(c.el, fleet.children[i] || null);
+    const failed = e.status === "FAILED", derated = e.load < 0.99;
+    c.el.classList.toggle("sel", e.unit === selected);
+    c.el.setAttribute("aria-label", `Engine ${e.unit}, ${LABEL[e.status] || e.status}`);
+    if (c.cache.status !== e.status) { c.refs.tag.className = `tag ${e.status}`; c.cache.status = e.status; }
+    put(c, "tag", LABEL[e.status] || e.status, true);
+    put(c, "art", engineSvg(e.status));
+    put(c, "rul", failed ? "0" : fmtRul(e), true);
+    c.refs.rul.className = failed ? "redpen" : "teal";
+    put(c, "note", `cycles left${e.warm && !failed ? `<br>${pct(cfg.band_level)} band ${Math.round(e.rul_low)}–${Math.round(e.rul_high)}` : ""}`);
+    put(c, "tube", tubeSvg(e.unit, failed ? 0 : e.health, e.status));
+    put(c, "cycle", String(e.cycle), true);
+    put(c, "load", pct(e.load || 1) + (e.operator_hold ? " · manual" : ""), true);
+    put(c, "drift", (e.drift || 0).toFixed(2), true);
+    const act = derated ? "normal" : "derate";
+    c.refs.loadBtn.dataset.action = act;
+    put(c, "loadLbl", derated ? "Restore 100%" : `Derate ${pct(cfg.derate_load)}`, true);
+    c.refs.loadBtn.disabled = failed || pending.has(`${e.unit}:${act}`);
+    c.refs.maint.disabled = pending.has(`${e.unit}:maintain`);
+  });
 }
 
 /* ---------- 03 Results ---------- */
@@ -142,17 +181,22 @@ function renderDetail() {
   const e = state.engines.find((x) => x.unit === selected);
   if (!e) return;
   $("#detailTitle").textContent = `engine ${String(e.unit).padStart(2, "0")} trace`;
-  const whatIf = e.warm && e.load > 0.99 ? `<span>what-if at 80% throttle <b>${Math.round(e.rul_if_derated)}</b></span>` : "";
+  const whatIf = e.warm && e.load > 0.99 ? `<span>what-if at ${pct(e.what_if_load)} throttle <b>${Math.round(e.rul_if_derated)}</b></span>` : "";
   $("#detailFacts").innerHTML = `
     <span class="twin">twin RUL <b>${fmtRul(e)}</b></span>
     <span>simulator truth <b>${Math.round(e.true_rul)}</b></span>
     <span>ridge baseline <b>${e.warm ? Math.round(e.rul_ridge) : "–"}</b></span>
     ${whatIf}`;
   const h = e.history;
+  // Early in life the true RUL can be several times the model's horizon; clip it to keep the
+  // twin's band readable, and say so under the title instead of hiding it.
+  const clip = Math.round(Math.max(state.config.rul_cap, ...h.high.filter(Number.isFinite)) * 1.25);
+  const clipped = h.true.some((v) => v !== null && v > clip);
+  $("#truthNote").textContent = clipped ? `Simulator truth above ${clip} cycles is drawn at ${clip} so the band stays readable.` : "";
   drawChart($("#rulChart"), h.cycle, [
     { band: [h.low, h.high], color: css("--teal") },
-    { ys: h.true.map((v) => (v === null ? null : Math.min(v, 200))), color: css("--ink"), dash: [6, 5], width: 1.5, label: "simulator truth" },
-    { ys: h.rul, color: css("--teal"), width: 2.4, label: "twin estimate · 90% band" },
+    { ys: h.true.map((v) => (v === null ? null : Math.min(v, clip))), color: css("--ink"), dash: [6, 5], width: 1.5, label: "simulator truth" },
+    { ys: h.rul, color: css("--teal"), width: 2.4, label: `twin estimate · ${pct(state.config.band_level)} band` },
   ], { yMin: 0, hLines: [
     [state.config.plan_threshold, css("--yellow"), `plan ≤ ${state.config.plan_threshold}`],
     [state.config.critical_threshold, css("--red"), `critical ≤ ${state.config.critical_threshold}`]] });
@@ -160,7 +204,25 @@ function renderDetail() {
   drawChart($("#s11Chart"), h.cycle, [{ ys: h.s11, color: css("--teal"), width: 1.4 }], {});
 }
 
+const bandLevel = () => (state ? state.config.band_level : 0.9);
+// "Calibrated" is a claim, so it is computed: coverage within 5 points of the target band level.
+function coverageVerdict(cov) {
+  const gap = Math.round((cov - bandLevel()) * 100);
+  if (Math.abs(gap) <= 5) return { ok: true, note: gap < 0 ? `${-gap} pts under target, within tolerance` : gap > 0 ? `${gap} pts over target (conservative)` : "on target" };
+  return { ok: false, note: gap < 0 ? `${-gap} pts under target: band too narrow` : `${gap} pts over target: band too wide` };
+}
+
+function renderStamp() {
+  const st = $("#stamp");
+  if (!report || !report.accuracy) { st.innerHTML = "TWIN<br>NOT EVALUATED"; st.className = "stamp off"; return; }
+  const cov = report.accuracy.band90_coverage, v = coverageVerdict(cov);
+  st.className = v.ok ? "stamp" : "stamp off";
+  st.innerHTML = v.ok ? `TWIN<br>CALIBRATED ✓<small>${pct(cov)} in ${pct(bandLevel())} band</small>`
+                      : `TWIN<br>RECALIBRATE ⚠<small>${pct(cov)} in ${pct(bandLevel())} band</small>`;
+}
+
 function renderReport() {
+  renderStamp();
   if (!report || !report.accuracy) {
     $("#offlineAcc").innerHTML = `<h3>Offline accuracy</h3><p class="caption">Run <code>python -m turbotwin all</code> to generate the report.</p>`;
     $("#offlinePolicy").innerHTML = "";
@@ -173,9 +235,9 @@ function renderReport() {
     <p class="subhead">RMSE, cycles (lower is better)</p>
     <div class="rowbar"><span>Ridge baseline</span><div class="track"><div class="fill" style="width:${(a.rmse_ridge / maxR) * 100}%"></div></div><span class="val">${a.rmse_ridge}</span></div>
     <div class="rowbar"><span><b>MLP ensemble</b></span><div class="track"><div class="fill teal" style="width:${(a.rmse_ensemble / maxR) * 100}%"></div></div><span class="val teal">${a.rmse_ensemble}</span></div>
-    <div class="gauge-row">${gauge(a.band90_coverage, 0.9)}
-      <div><b style="font-size:26px">${Math.round(a.band90_coverage * 100)}%</b> of true RUL inside the 90% band
-      <div class="caption" style="margin:2px 0 0">tick = 90% target; slightly optimistic</div></div></div>`;
+    <div class="gauge-row">${gauge(a.band90_coverage, bandLevel())}
+      <div><b style="font-size:26px">${pct(a.band90_coverage)}</b> of true RUL inside the ${pct(bandLevel())} band
+      <div class="caption" style="margin:2px 0 0">tick = ${pct(bandLevel())} target; ${coverageVerdict(a.band90_coverage).note}</div></div></div>`;
   if (!p) { $("#offlinePolicy").innerHTML = ""; return; }
   const rows = [["Run to failure", p.run_to_failure, ""], [`Fixed every ${Math.round(p.fixed_interval_cycles)} cycles`, p.fixed_interval, ""],
     ["Digital twin", p.digital_twin, "teal"]];
@@ -198,11 +260,14 @@ function renderReport() {
 function renderSteps() {
   const c = state.config;
   const steps = [
-    ["scope", "Sense", "Each engine publishes 21 sensors every flight cycle on fleet/+/telemetry.", "physical → twin"],
-    ["gauge", "Estimate", "A bagged MLP ensemble turns a 30-cycle window into RUL with a calibrated 90% band.", "uncertainty, not a guess"],
-    ["scales", "Decide", `Policy reads the band's low end: plan ≤ ${c.plan_threshold}, critical ≤ ${c.critical_threshold}, maintain ≤ 10 cycles.`, "acts early when unsure"],
-    ["wrench", "Act", "Commands go back on fleet/+/command: derate to 80% throttle, or send to the shop.", "twin → physical"],
+    ["scope", "Sense", `Each engine publishes ${c.n_sensors_total} sensors every flight cycle on fleet/+/telemetry; the twin uses the ${c.n_sensors_used} that carry wear.`, "physical → twin"],
+    ["gauge", "Estimate", `An ensemble of ${c.n_mlps} MLPs turns a ${c.window}-cycle window into RUL with a ${pct(c.band_level)} band.`, "uncertainty, not a guess"],
+    ["scales", "Decide", `Policy reads the band's low end: plan ≤ ${c.plan_threshold}, critical ≤ ${c.critical_threshold}, maintain ≤ ${c.maintain_threshold} cycles.`, "acts early when unsure"],
+    ["wrench", "Act", `Commands go back on fleet/+/command: derate to ${pct(c.derate_load)} throttle, or send to the shop.`, "twin → physical"],
   ];
+  const key = JSON.stringify(steps);
+  if (renderSteps.last === key) return; // only redraw when the config changes
+  renderSteps.last = key;
   $("#steps").innerHTML = steps.map(([ic, t, d, why], i) => `<li><div class="card">
     <div class="step-head"><span class="step-n">${i + 1}</span>${icon(ic, 30)}<h3 style="margin:0">${t}</h3></div>
     <p>${d}</p><p class="why">↑ ${why}</p></div></li>`).join("");
@@ -288,25 +353,45 @@ function drawChart(canvas, xs, series, opt) {
 }
 
 /* ---------- wiring ---------- */
+function syncControls() {
+  const c = state.config, sp = $("#speed");
+  // follow the server, but never fight a control the user is touching
+  if (document.activeElement !== $("#autoDerate")) $("#autoDerate").checked = c.auto_derate;
+  if (document.activeElement !== $("#autoMaintain")) $("#autoMaintain").checked = c.auto_maintain;
+  sp.min = c.speed_min; sp.max = c.speed_max;
+  if (document.activeElement !== sp) sp.value = c.speed;
+  $("#speedVal").textContent = Number(sp.value).toFixed(1);
+  const vals = { rul_cap: c.rul_cap, band_pct: pct(c.band_level), derate_pct: pct(c.derate_load), maintain_threshold: c.maintain_threshold };
+  document.querySelectorAll("[data-cfg]").forEach((n) => { const v = String(vals[n.dataset.cfg]); if (n.textContent !== v) n.textContent = v; });
+}
+
 function render() {
-  if (!configSynced) {
-    $("#autoDerate").checked = state.config.auto_derate;
-    $("#autoMaintain").checked = state.config.auto_maintain;
-    $("#speed").value = state.config.speed;
-    configSynced = true;
-  }
-  $("#speedVal").textContent = Number($("#speed").value).toFixed(1);
+  syncControls();
   renderAbstract(); renderFleet(); renderDetail(); renderSteps(); renderEvents();
+  if (!configSynced) { configSynced = true; renderReport(); } // band level now known for the stamp
+}
+
+function flash(msg) {
+  const c = $("#conn");
+  c.textContent = msg; c.className = "conn err";
+  clearTimeout(flash.t); flash.t = setTimeout(() => { c.textContent = "LIVE"; c.className = "conn live"; }, 2500);
 }
 
 async function post(url, body) {
-  await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // returns true on success; the server answers with the new state so the UI updates at once
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await r.json();
+    if (!r.ok) { flash(`REJECTED: ${data.error}`); return false; }
+    if (data.state) { state = data.state; render(); }
+    return true;
+  } catch (err) { flash("DISCONNECTED"); return false; }
 }
 
 async function poll() {
   try {
     state = await (await fetch("/api/state")).json();
-    $("#conn").textContent = "LIVE"; $("#conn").className = "conn live";
+    if ($("#conn").className !== "conn err") { $("#conn").textContent = "LIVE"; $("#conn").className = "conn live"; }
     render();
   } catch (err) {
     $("#conn").textContent = "DISCONNECTED"; $("#conn").className = "conn";
@@ -324,7 +409,12 @@ $("#fleet").addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button");
   if (btn) {
     ev.stopPropagation();
-    await post("/api/command", { unit: Number(btn.dataset.unit), action: btn.dataset.action });
+    const unit = Number(btn.dataset.unit), action = btn.dataset.action, key = `${unit}:${action}`;
+    if (pending.has(key)) return;
+    pending.add(key); btn.disabled = true;
+    await post("/api/command", { unit, action });
+    pending.delete(key);
+    if (state) renderFleet();
     return;
   }
   const card = ev.target.closest(".engine");
@@ -340,18 +430,27 @@ $("#speed").addEventListener("change", (e) => post("/api/config", { speed: Numbe
 $("#speed").addEventListener("input", (e) => ($("#speedVal").textContent = Number(e.target.value).toFixed(1)));
 window.addEventListener("resize", () => state && renderDetail());
 
-/* section tracker highlights the section in view */
+/* section tracker: the current section is the last one whose top has passed under the bar.
+   At the very bottom of the page the last section wins (it may be too short to reach the bar). */
 const links = [...document.querySelectorAll(".tracker a")];
-const atTop = () => { if (window.scrollY < 160) links.forEach((l, i) => l.classList.toggle("on", i === 0)); };
-const tracker = new IntersectionObserver((entries) => {
-  entries.forEach((en) => {
-    if (en.isIntersecting) links.forEach((l) => l.classList.toggle("on", l.dataset.sec === en.target.id));
-  });
-  atTop(); // near the top of the page the cover is in view, so Abstract is the current section
-}, { rootMargin: "-45% 0px -50% 0px" });
-document.querySelectorAll(".sec").forEach((s) => tracker.observe(s));
-window.addEventListener("scroll", atTop, { passive: true });
-atTop();
+const sections = links.map((l) => document.getElementById(l.dataset.sec));
+const BAR = 56; // sticky tracker height + a little air
+function updateTracker() {
+  let cur = 0;
+  sections.forEach((s, i) => { if (s.getBoundingClientRect().top <= BAR + 24) cur = i; });
+  if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) cur = sections.length - 1;
+  links.forEach((l, i) => l.classList.toggle("on", i === cur));
+}
+window.addEventListener("scroll", updateTracker, { passive: true }); // 5 rect reads: cheap enough per event
+updateTracker();
+// Scroll in code: the native #hash jump raced the smooth scroll and could land on the wrong section.
+links.forEach((l, i) => l.addEventListener("click", (ev) => {
+  ev.preventDefault();
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: sections[i].getBoundingClientRect().top + window.scrollY - BAR, behavior: reduce ? "auto" : "smooth" });
+  history.replaceState(null, "", `#${l.dataset.sec}`);
+  links.forEach((x) => x.classList.toggle("on", x === l));
+}));
 
 loadReport();
 poll();

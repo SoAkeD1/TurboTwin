@@ -7,6 +7,7 @@ against the engine's own healthy baseline, and exposes a state snapshot.
 from __future__ import annotations
 
 from collections import deque
+from statistics import NormalDist
 
 import numpy as np
 
@@ -14,15 +15,17 @@ from .features import RUL_CAP, SENSOR_IDX, WINDOW, window_features
 from .models import TwinModel
 from .physical import COLUMNS, wear_rate
 
-Z90 = 1.645  # two-sided 90% band
+BAND_LEVEL = 0.90  # two-sided confidence of the RUL band
+Z90 = NormalDist().inv_cdf(0.5 + BAND_LEVEL / 2)  # = 1.645 for a 90% band
 BASELINE_CYCLES = 15
 TRACKED = {"s4": COLUMNS.index("s4"), "s11": COLUMNS.index("s11")}  # T50 and Ps30 for the dashboard
 
 
 class EngineTwin:
-    def __init__(self, unit: int, model: TwinModel, history: int = 400):
+    def __init__(self, unit: int, model: TwinModel, history: int = 400, what_if_load: float = 0.8):
         self.unit = unit
         self.model = model
+        self.what_if_load = what_if_load  # throttle used for the what-if RUL (the policy's derate load)
         self.z_window: deque = deque(maxlen=WINDOW)
         self.raw_window: deque = deque(maxlen=WINDOW)
         self.baseline: list = []
@@ -54,7 +57,8 @@ class EngineTwin:
             "rul_high": (mean + Z90 * std) / wr,
             "rul_capped": mean >= RUL_CAP - 5,        # model cannot see further than RUL_CAP
             "rul_ridge": ridge / wr,
-            "rul_if_derated": mean / wear_rate(0.8),  # what-if: same health, 80% throttle
+            "rul_if_derated": mean / wear_rate(self.what_if_load),  # what-if: same health, derated throttle
+            "what_if_load": self.what_if_load,
             "health": float(np.clip(mean / RUL_CAP, 0.0, 1.0)),
             "drift": drift,
             "warm": len(self.z_window) >= WINDOW,

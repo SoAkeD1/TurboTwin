@@ -44,14 +44,16 @@ def make_handler(service: TwinService):
         def do_POST(self):
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("request body must be a JSON object")
                 if self.path == "/api/command":
                     service.command(int(body["unit"]), str(body["action"]))
                 elif self.path == "/api/config":
                     service.configure(body)
                 else:
                     return self._json(404, {"error": "unknown endpoint"})
-                return self._json(200, {"ok": True})
-            except (ValueError, KeyError, json.JSONDecodeError) as exc:
+                return self._json(200, {"ok": True, "state": service.snapshot()})  # instant UI feedback
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
                 return self._json(400, {"error": str(exc)})
 
     return Handler

@@ -14,10 +14,12 @@ import numpy as np
 from .bus import MessageBus
 from .controller import MaintenancePolicy
 from .models import TwinModel
-from .physical import EngineSimulator
-from .twin import EngineTwin
+from .features import RUL_CAP, SENSOR_IDX, WINDOW
+from .physical import SENSORS, EngineSimulator
+from .twin import BAND_LEVEL, Z90, EngineTwin
 
 REPLACE_AFTER_TICKS = 8  # a failed engine sits on the ground this long, then a spare is installed
+SPEED_MIN, SPEED_MAX = 0.5, 10.0  # cycles per second the dashboard slider may request
 SEVERITY = {"WARMING_UP": 0, "HEALTHY": 1, "PLAN_MAINTENANCE": 2, "CRITICAL": 3, "FAILED": 4}
 
 
@@ -32,6 +34,7 @@ class TwinService:
         self.engines: dict[int, EngineSimulator] = {}
         self.twins: dict[int, EngineTwin] = {}
         self.down_ticks: dict[int, int] = {}
+        self.operator_hold: set[int] = set()  # engines whose throttle the operator set by hand
         self.events: deque = deque(maxlen=60)
         self.stats = {"cycles": 0, "failures": 0, "maintenance": 0, "derates": 0, "auto_derates": 0,
                       "auto_maintenance": 0, "unused_life_at_maintenance": 0.0}
@@ -46,9 +49,10 @@ class TwinService:
     # ---------- fleet management ----------
     def _install(self, unit: int, prewarm: bool = False) -> None:
         eng = EngineSimulator(unit, self.rng)
-        twin = EngineTwin(unit, self.model)
+        twin = EngineTwin(unit, self.model, what_if_load=self.policy.derate_load)
         self.engines[unit], self.twins[unit] = eng, twin
         self.down_ticks.pop(unit, None)
+        self.operator_hold.discard(unit)  # a fresh engine goes back under automatic control
         if prewarm:  # start mid-life so the demo has engines in every state
             for _ in range(int(self.rng.uniform(0.15, 0.85) * eng.life)):
                 row = eng.step()
@@ -76,6 +80,8 @@ class TwinService:
             self._log(unit, kind, f"{status.replace('_', ' ').lower()} at cycle {st['cycle']}, "
                                   f"RUL {st['rul']:.0f} (low {st['rul_low']:.0f})")
         for cmd in commands:
+            if cmd["action"] == "derate" and unit in self.operator_hold:
+                continue  # the operator chose this throttle by hand; do not override it
             self.stats["auto_maintenance" if cmd["action"] == "maintain" else "auto_derates"] += 1
             self.bus.publish(f"fleet/{unit}/command", {**cmd, "source": "controller"})
 
@@ -91,12 +97,17 @@ class TwinService:
                                   + (f" ({cmd['reason']})" if cmd.get("reason") else "")
                                   + f"; engine had {left:.0f} true cycles left")
         elif action in ("derate", "normal"):
-            load = cmd.get("load", 0.8) if action == "derate" else 1.0
+            load = cmd.get("load", self.policy.derate_load) if action == "derate" else 1.0
             self.engines[unit].set_load(load)
+            self.twins[unit].state["load"] = self.engines[unit].load  # visible at once, before the next cycle
             if action == "derate":
                 self.stats["derates"] += 1
+            by_operator = cmd.get("source", "operator") == "operator"
+            if by_operator:
+                self.operator_hold.add(unit)
             self._log(unit, "info", f"throttle set to {load:.0%} by {cmd.get('source', 'operator')}"
-                                    + (f": {cmd['reason']}" if cmd.get("reason") else ""))
+                                    + (f": {cmd['reason']}" if cmd.get("reason") else "")
+                                    + ("; auto-derate paused for this engine until maintenance" if by_operator else ""))
 
     # ---------- simulation loop ----------
     def tick(self) -> None:
@@ -116,10 +127,16 @@ class TwinService:
                                  {"unit": unit, "row": row, "true_rul": eng.true_rul(), "failed": eng.failed})
 
     def _run(self) -> None:
+        # Drift-corrected schedule: each tick is due one period after the previous due time, so time
+        # spent serving dashboard requests does not slow the simulation below the requested speed.
+        due = time.monotonic()
         while not self._stop.is_set():
-            start = time.time()
             self.tick()
-            self._stop.wait(max(0.0, 1.0 / max(self.speed, 0.1) - (time.time() - start)))
+            due += 1.0 / max(self.speed, 0.1)
+            now = time.monotonic()
+            if due < now - 1.0:  # fell far behind (e.g. machine asleep): resync instead of bursting
+                due = now
+            self._stop.wait(max(0.0, due - now))
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -130,20 +147,30 @@ class TwinService:
 
     # ---------- API surface ----------
     def command(self, unit: int, action: str) -> None:
-        if unit not in self.engines or action not in ("maintain", "derate", "normal"):
-            raise ValueError("unknown engine or action")
+        if unit not in self.engines:
+            raise ValueError(f"unknown engine {unit!r}")
+        if action not in ("maintain", "derate", "normal"):
+            raise ValueError(f"unknown action {action!r}")
+        if action == "derate" and self.engines[unit].failed:
+            raise ValueError("cannot derate a failed engine; send it to maintenance")
         with self.lock:
             self.bus.publish(f"fleet/{unit}/command", {"action": action, "load": self.policy.derate_load,
                                                        "source": "operator"})
 
     def configure(self, cfg: dict) -> None:
         with self.lock:
+            for key in ("auto_derate", "auto_maintain"):
+                if key in cfg and not isinstance(cfg[key], bool):
+                    raise ValueError(f"{key} must be true or false")
+            speed = float(cfg["speed"]) if "speed" in cfg else None
+            if speed is not None and not np.isfinite(speed):
+                raise ValueError("speed must be a number")
             if "auto_derate" in cfg:
-                self.policy.auto_derate = bool(cfg["auto_derate"])
+                self.policy.auto_derate = cfg["auto_derate"]
             if "auto_maintain" in cfg:
-                self.policy.auto_maintain = bool(cfg["auto_maintain"])
-            if "speed" in cfg:
-                self.speed = float(np.clip(float(cfg["speed"]), 0.5, 20.0))
+                self.policy.auto_maintain = cfg["auto_maintain"]
+            if speed is not None:
+                self.speed = float(np.clip(speed, SPEED_MIN, SPEED_MAX))
 
     def snapshot(self) -> dict:
         with self.lock:
@@ -151,15 +178,23 @@ class TwinService:
             for unit in sorted(self.twins):
                 s = self.twins[unit].snapshot()
                 s["true_rul"] = round(self.engines[unit].true_rul(), 1)  # simulator truth, shown for validation
+                s["load"] = self.engines[unit].load
+                s["operator_hold"] = unit in self.operator_hold
                 engines.append(s)
             counts = {}
             for e in engines:
                 counts[e.get("status", "WARMING_UP")] = counts.get(e.get("status", "WARMING_UP"), 0) + 1
             return {
+                # Everything the dashboard shows about how the system behaves comes from here.
                 "config": {"auto_derate": self.policy.auto_derate, "auto_maintain": self.policy.auto_maintain,
-                           "speed": self.speed,
+                           "speed": self.speed, "speed_min": SPEED_MIN, "speed_max": SPEED_MAX,
                            "plan_threshold": self.policy.plan_threshold,
-                           "critical_threshold": self.policy.critical_threshold},
+                           "critical_threshold": self.policy.critical_threshold,
+                           "maintain_threshold": self.policy.maintain_threshold,
+                           "derate_load": self.policy.derate_load,
+                           "rul_cap": RUL_CAP, "window": WINDOW, "n_sensors_used": len(SENSOR_IDX),
+                           "n_sensors_total": len(SENSORS), "band_level": BAND_LEVEL, "band_z": Z90,
+                           "n_mlps": len(self.model.mlps)},
                 "stats": {**self.stats, "messages": self.bus.published, "status_counts": counts},
                 "engines": engines,
                 "events": list(self.events),

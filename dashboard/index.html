@@ -15,7 +15,7 @@
       <p class="hypothesis"><span>HYPOTHESIS</span> <em>Predicted should mean prevented.</em></p>
     </div>
     <div class="cover-art">
-      <div class="stamp" aria-label="Twin calibrated">TWIN<br>CALIBRATED ✓</div>
+      <div class="stamp" id="stamp" aria-live="polite">TWIN<br>CHECKING…</div>
       <svg class="bench" viewBox="0 0 300 120" aria-hidden="true">
         <!-- lab bench: oscilloscope, engine on a stand, rack of sample vials -->
         <g fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -60,7 +60,7 @@
     <section id="observation" class="sec">
       <h2><span class="num">02</span> Observation · each engine and its twin</h2>
       <div id="fleet" class="fleet"></div>
-      <p class="caption">Click an engine to open its trace in Results. Tube fill = health index (twin RUL ÷ 125 cycles). Band = 90% confidence.</p>
+      <p class="caption">Click an engine to open its trace in Results. Tube fill = health index (twin RUL ÷ <span data-cfg="rul_cap"></span> cycles). Band = <span data-cfg="band_pct"></span> confidence.</p>
     </section>
 
     <section id="results" class="sec">
@@ -69,6 +69,7 @@
         <div id="detailFacts" class="facts"></div>
         <div class="chart-wrap">
           <h3>Remaining useful life: twin estimate vs simulator truth (cycles)</h3>
+          <p class="caption" id="truthNote" style="margin:-6px 0 4px"></p>
           <canvas id="rulChart" height="260"></canvas>
         </div>
         <div class="chart-row">
@@ -98,10 +99,10 @@
       <h2><span class="num">05</span> Controls · policy switches and lab log</h2>
       <div class="split">
         <div class="card switches">
-          <label class="switch"><input type="checkbox" id="autoDerate"><span></span> Auto-derate to 80% when critical</label>
-          <label class="switch"><input type="checkbox" id="autoMaintain"><span></span> Auto-schedule maintenance</label>
+          <label class="switch"><input type="checkbox" id="autoDerate"><span></span> Auto-derate to <span data-cfg="derate_pct"></span> when critical</label>
+          <label class="switch"><input type="checkbox" id="autoMaintain"><span></span> Auto-schedule maintenance at RUL ≤ <span data-cfg="maintain_threshold"></span> cycles</label>
           <label class="speed">Simulation speed
-            <input type="range" id="speed" min="0.5" max="10" step="0.5">
+            <input type="range" id="speed" step="0.5">
             <b id="speedVal"></b> cycles/s</label>
           <p class="caption">Turn both policies off to watch the fleet run to failure.</p>
         </div>

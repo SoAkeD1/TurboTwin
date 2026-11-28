@@ -55,7 +55,7 @@ flowchart LR
 | Features | [`turbotwin/features.py`](turbotwin/features.py) | One function shared by training and the live twin, so the live features always match the training ones. |
 | Models | [`turbotwin/models.py`](turbotwin/models.py) | Ridge baseline plus 5 MLPs bagged by engine, written in plain numpy with Adam and early stopping. Band = sqrt(ensemble spread² + calibrated residual²). |
 | Twin | [`turbotwin/twin.py`](turbotwin/twin.py) | Per-engine state: RUL at the current load, 90% band, health index, sensor drift, a what-if RUL at 80% throttle, and history. |
-| Decision | [`turbotwin/controller.py`](turbotwin/controller.py) | HEALTHY → PLAN (low ≤ 60) → CRITICAL (low ≤ 25: auto-derate) → auto-maintain (low ≤ 10). |
+| Decision | [`turbotwin/controller.py`](turbotwin/controller.py) | HEALTHY → PLAN (low ≤ 60) → CRITICAL (low ≤ 25: auto-derate) → auto-maintain (low ≤ 10). A manual throttle choice by the operator pauses auto-derate for that engine until maintenance. |
 | Live system | [`turbotwin/service.py`](turbotwin/service.py) | Runs the fleet, twins and controller in a loop. Alerts latch until maintenance. |
 | UI | [`dashboard/`](dashboard) | Vanilla JS, inline SVG and canvas, no CDN, works offline. Uses a "Lab Notebook" theme: a graph-paper background, Georgia titles, a line-icon set, test-tube health gauges and RESULT tags. All text meets 4.5:1 contrast. |
 
@@ -120,6 +120,17 @@ The simulator writes files in the exact C-MAPSS layout, so the real data drops i
 python -m turbotwin train --train path/to/train_FD001.txt
 python -m turbotwin evaluate --test path/to/test_FD001.txt --rul path/to/RUL_FD001.txt
 ```
+
+## Verification
+
+Before submitting, run the checklist in [`docs/VERIFICATION_PROMPT.md`](docs/VERIFICATION_PROMPT.md). It covers:
+- a fresh-clone build;
+- reproducing every number in this README;
+- a hard-coding audit;
+- every button tested in a real browser;
+- API hardening, accessibility and repository hygiene.
+
+The latest run is in [`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md): 24 tests pass, the verdict is READY TO SUBMIT, and every value the dashboard shows comes from `/api/state` or `/api/report` rather than being typed in.
 
 ## Limitations and next steps
 
